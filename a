@@ -1,10 +1,3 @@
-streamlit-heatmap-dashboard/
-├─ app.py
-├─ requirements.txt
-└─ utils/
-   ├─ __init__.py
-   └─ data_loader.py
-   
 flask_heatmaps/
 ├─ app.py
 ├─ requirements.txt
