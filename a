@@ -1,0 +1,22 @@
+streamlit-heatmap-dashboard/
+├─ app.py
+├─ requirements.txt
+└─ utils/
+   ├─ __init__.py
+   └─ data_loader.py
+   
+flask_heatmaps/
+├─ app.py
+├─ requirements.txt
+├─ data/
+│  ├─ modelA/
+│  │  ├─ metric1.json
+│  │  ├─ metric2.json
+│  │  └─ ...
+│  ├─ modelB/
+│  ├─ modelC/
+│  └─ modelD/
+├─ templates/
+│  └─ index.html
+└─ static/
+   └─ style.css
