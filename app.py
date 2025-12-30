@@ -9,27 +9,20 @@ from flask import Flask, render_template, request
 app = Flask(__name__)
 DEFAULT_DATA_DIR = "data"
 
-# 网格行高固定
 CELL_H_PX = 40
-
-# 最小列宽（列少撑满，列多滚动）
 MIN_CELL_W_PX = 40
 
-# 固定边距
 TOP_MARGIN = 10
 BOTTOM_MARGIN = 80
 
 MATRIX_LEFT_MARGIN = 0
 MATRIX_RIGHT_MARGIN = 0
 
-YAXIS_WIDTH = 170
-CBAR_WIDTH = 88  # 适中，不抢戏
+# 默认宽度（最终每个图会按标签长度自适应）
+YAXIS_WIDTH_DEFAULT = 170
+CBAR_WIDTH = 88
 
-# ✅ 更好看的热力配色（热力图与色条共用，保证匹配）
 COLOR_SCALE = "Turbo"
-
-# ✅ 色条最小“可读高度”（像素）
-# 行数少时网格很矮，色条至少要这么高才能让刻度不挤
 MIN_LEGEND_PX = 220
 
 
@@ -175,16 +168,23 @@ def fixed_font_size() -> int:
 
 
 def legend_style_for_len_px(legend_len_px: int) -> Dict[str, int]:
-    """
-    根据“色条实际像素高度”自适应：
-    - nticks: 保证刻度间距不小于 ~70px，避免重叠
-    - tickfont: 适中
-    - thickness: 适度，不抢戏
-    """
     nticks = max(3, min(7, int(round(legend_len_px / 110.0)) + 1))  # 3~7
     tickfont = 10 if legend_len_px < 240 else (11 if legend_len_px < 420 else 12)
     thickness = 14 if legend_len_px < 260 else (16 if legend_len_px < 460 else 18)
     return {"nticks": nticks, "tickfont": tickfont, "thickness": thickness}
+
+
+def estimate_yaxis_width_px(labels: List[str]) -> int:
+    """
+    ✅ 解决“只显示末尾字母”的核心：Y轴面板太窄导致标签被clip。
+    这里根据最长标签长度估算需要的像素宽度，并限制上下界避免喧宾夺主。
+    """
+    if not labels:
+        return YAXIS_WIDTH_DEFAULT
+    max_chars = max(len(str(x)) for x in labels)
+    # 经验：每个字符约 8~9px + 左右留白
+    w = 40 + int(max_chars * 9)
+    return max(170, min(320, w))
 
 
 @app.route("/", methods=["GET"])
@@ -259,26 +259,25 @@ def index():
 
         n_rows = len(df.index)
         n_cols = len(df.columns)
-
         min_matrix_width = n_cols * MIN_CELL_W_PX + MATRIX_LEFT_MARGIN + MATRIX_RIGHT_MARGIN
 
         total_h = plot_total_height_px(n_rows)
         grid_h = n_rows * CELL_H_PX
 
-        # ✅ 新逻辑：色条至少 MIN_LEGEND_PX 高，但绝不超过整张图
+        # 色条最小高度策略（不超过整张图）
         legend_len_px = min(total_h, max(grid_h, MIN_LEGEND_PX))
         legend_len = legend_len_px / total_h if total_h > 0 else 1.0
 
-        # ✅ y 位置：仍然“贴近网格区域中心”，但当色条比网格更长时也保持视觉稳定
-        # 网格中心（像素）：
         grid_center_px = BOTTOM_MARGIN + grid_h / 2.0
         legend_y = grid_center_px / total_h if total_h > 0 else 0.5
-
-        # 防止超界（极端情况下）
         legend_y = max(0.05, min(0.95, legend_y))
         legend_len = max(0.15, min(1.0, legend_len))
 
         lg = legend_style_for_len_px(int(legend_len_px))
+
+        # ✅ 新增：Y轴面板宽度按模型名自适应
+        y_labels = df.index.tolist()
+        yaxis_width = estimate_yaxis_width_px([str(x) for x in y_labels])
 
         text = None
         if show_text:
@@ -289,7 +288,7 @@ def index():
                 "metric": metric,
                 "empty": False,
                 "x": df.columns.tolist(),
-                "y": df.index.tolist(),
+                "y": y_labels,
                 "z": df.values.astype(float).tolist(),
                 "text": text,
                 "zmin": zmin,
@@ -304,6 +303,7 @@ def index():
                 "n_rows": n_rows,
                 "n_cols": n_cols,
                 "min_matrix_width": max(1, int(min_matrix_width)),
+                "yaxis_width": int(yaxis_width),
             }
         )
 
@@ -313,7 +313,7 @@ def index():
         MIN_CELL_W_PX=MIN_CELL_W_PX,
         TOP_MARGIN=TOP_MARGIN,
         BOTTOM_MARGIN=BOTTOM_MARGIN,
-        YAXIS_WIDTH=YAXIS_WIDTH,
+        YAXIS_WIDTH_DEFAULT=YAXIS_WIDTH_DEFAULT,
         CBAR_WIDTH=CBAR_WIDTH,
         MATRIX_LEFT_MARGIN=MATRIX_LEFT_MARGIN,
         MATRIX_RIGHT_MARGIN=MATRIX_RIGHT_MARGIN,

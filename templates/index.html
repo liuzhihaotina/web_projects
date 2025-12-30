@@ -13,10 +13,9 @@
       <div>
         <h1>📊 指标热力图总览（按指标纵向排列）</h1>
         <div class="sub">
-          ✅仅中间矩阵横向滚动；左侧Y轴固定；右侧色条固定；
-          ✅色条透明、颜色100%匹配；
-          ✅色条高度自适应：max(网格高度, 最小可读高度)，但不超过整张热力图；
-          ✅刻度/字体自适应避免重叠
+          ✅左侧Y轴固定（完整显示模型名，不再只剩末尾字母）；
+          ✅仅中间矩阵横向滚动；右侧色条固定且少行时不再短小；
+          ✅色条透明、颜色100%匹配、无红色占位块
         </div>
       </div>
     </header>
@@ -108,7 +107,7 @@
   <script>
     const charts = {{ charts | tojson }};
     const K = {{ constants | tojson }};
-    
+
     function calcMatrixWidth(scrollEl, minWidth) {
       const w = scrollEl ? scrollEl.clientWidth : 0;
       return Math.max(minWidth, w);
@@ -125,6 +124,9 @@
       const plotWidth = calcMatrixWidth(scrollEl, c.min_matrix_width);
       matrixEl.style.width = plotWidth + "px";
 
+      // ✅ 每个图的 Y 轴宽度自适应（解决裁剪只剩末尾字母）
+      const yaxisWidth = c.yaxis_width || K.YAXIS_WIDTH_DEFAULT;
+
       // Left Y axis
       const yaxisTrace = {
         type: "heatmap",
@@ -136,12 +138,21 @@
         colorscale: [[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]],
       };
 
+      // 给标签留足 margin.l，且允许标签溢出（不再被clip）
+      const leftMargin = Math.max(90, Math.min(yaxisWidth - 30, 260));
+
       const yaxisLayout = Object.assign({
-        width: K.YAXIS_WIDTH,
+        width: yaxisWidth,
         height: c.height,
-        margin: { l: 10, r: 0, t: K.TOP_MARGIN, b: K.BOTTOM_MARGIN },
+        margin: { l: leftMargin, r: 0, t: K.TOP_MARGIN, b: K.BOTTOM_MARGIN },
         xaxis: { visible: false, fixedrange: true },
-        yaxis: { fixedrange: true, ticks: "", tickfont: { size: 12, color: "#e6edf3" } }
+        yaxis: {
+          fixedrange: true,
+          ticks: "",
+          automargin: true,
+          ticklabeloverflow: "allow",
+          tickfont: { size: 12, color: "#e6edf3" }
+        },
       }, transparentBgLayoutCommon());
 
       Plotly.newPlot(`yaxis_${idx}`, [yaxisTrace], yaxisLayout, { displayModeBar: false, responsive: false });
@@ -218,10 +229,7 @@
     }
 
     function renderAll() {
-      charts.forEach((c, idx) => {
-        if (c.empty) return;
-        renderOne(idx, c);
-      });
+      charts.forEach((c, idx) => { if (!c.empty) renderOne(idx, c); });
     }
 
     requestAnimationFrame(() => renderAll());
