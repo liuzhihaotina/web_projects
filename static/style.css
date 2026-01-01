@@ -36,7 +36,6 @@ h1 { margin: 0; font-size: 22px; line-height: 1.2; }
   gap: 10px;
   margin-bottom: 12px;
 }
-
 .form label { color: var(--muted); font-size: 13px; }
 
 input[type="text"], input[type="number"], select {
@@ -50,7 +49,6 @@ input[type="text"], input[type="number"], select {
 }
 
 select { padding: 10px; }
-
 .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
 .col label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 13px; }
 .hint { margin-top: 8px; color: var(--muted); font-size: 12px; }
@@ -86,16 +84,28 @@ select { padding: 10px; }
 }
 
 .hm-row { display: flex; align-items: stretch; gap: 0; }
-.yaxis-pane { flex: 0 0 auto; }
-.cbar-pane  { flex: 0 0 auto; background: transparent; }
+
+.yaxis-pane { flex: 0 0 auto; padding-right: 6px; }
+.yaxis-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 10px;
+  color: var(--text);
+  font-size: 12px;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.yaxis-footer-spacer { border-top: 1px solid var(--border); }
 
 .matrix-scroll {
   flex: 1 1 auto;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-bottom: 6px;
+  padding-bottom: 4px;
 }
-
 .matrix-scroll::-webkit-scrollbar { height: 10px; }
 .matrix-scroll::-webkit-scrollbar-thumb {
   background: rgba(255,255,255,0.18);
@@ -104,6 +114,77 @@ select { padding: 10px; }
 .matrix-scroll::-webkit-scrollbar-track {
   background: rgba(255,255,255,0.06);
   border-radius: 999px;
+}
+
+.matrix-pane { width: fit-content; }
+
+.hm-table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: auto;
+}
+
+.hm-table td { border-bottom: 1px solid rgba(255,255,255,0.06); }
+
+.cell {
+  height: 40px;
+  padding: 0 8px;
+  text-align: center;
+  vertical-align: middle;
+}
+.cell-text {
+  display: inline-block;
+  max-width: 100%;
+  font-size: 12px;
+  color: rgba(255,255,255,0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ✅底部子指标行：轻背景，贴近热力图 */
+.xfooter td{
+  background: rgba(17,24,38,0.18);
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+
+/* ✅关键：每个单元格右下角锚定，旋转锚点 right-bottom -> “末尾水平对齐” */
+.xcell{
+  padding: 0;
+  position: relative;       /* 让内部绝对定位生效 */
+  vertical-align: top;
+}
+.xcell-text{
+  position: absolute;
+  /* 末尾靠右边一点留白 */
+  /* 末尾基线统一在这一条水平线 */    
+  /* right: 6px;        
+  bottom: 2px;             */
+  transform: rotate(-35deg);
+  transform-origin: right bottom; /* ✅末尾固定点 */
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  pointer-events: none;
+}
+
+.cbar-pane { flex: 0 0 auto; padding-left: 8px; background: transparent; }
+.legend-wrap { display: flex; align-items: center; justify-content: center; height: 100%; }
+.legend { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; gap: 6px 8px; align-items: start; }
+.legend-title { grid-column: 1 / span 2; font-size: 12px; color: var(--muted); text-align: center; }
+.legend-bar {
+  width: 14px;
+  border-radius: 999px;
+  outline: 1px solid rgba(255,255,255,0.08);
+}
+.legend-ticks {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text);
 }
 
 .metric-label {

@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Metrics Heatmaps</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 </head>
 <body>
   <div class="page">
@@ -13,9 +12,9 @@
       <div>
         <h1>📊 指标热力图总览（按指标纵向排列）</h1>
         <div class="sub">
-          ✅左侧Y轴固定（完整显示模型名，不再只剩末尾字母）；
-          ✅仅中间矩阵横向滚动；右侧色条固定且少行时不再短小；
-          ✅色条透明、颜色100%匹配、无红色占位块
+          ✅底部子指标：斜体后“末尾水平对齐”（最后一个字符对齐）；
+          ✅尽可能贴近热力图且不遮挡；
+          ✅每列列宽自适应；仅中间横向滚动；左侧固定；右侧图例固定；列内归一化上色
         </div>
       </div>
     </header>
@@ -57,7 +56,7 @@
 
             <div class="check">
               <input id="show_text" type="checkbox" name="show_text" value="1" {% if settings.show_text %}checked{% endif %}>
-              <label for="show_text">每个格子显示数值</label>
+              <label for="show_text">每个格子显示数值（原始值）</label>
             </div>
 
             <div class="row">
@@ -66,13 +65,8 @@
             </div>
 
             <div class="check">
-              <input id="unify" type="checkbox" name="unify" value="1" {% if settings.unify %}checked{% endif %}>
-              <label for="unify">所有指标统一色域（便于跨指标对比）</label>
-            </div>
-
-            <div class="check">
               <input id="robust" type="checkbox" name="robust" value="1" {% if settings.robust %}checked{% endif %}>
-              <label for="robust">色域使用稳健范围（2%~98%分位）</label>
+              <label for="robust">列范围用稳健分位（2%~98%）</label>
             </div>
 
             <button class="btn" type="submit">刷新展示</button>
@@ -87,14 +81,65 @@
           {% if c.empty %}
             <div class="warn">指标 <b>{{ c.metric }}</b>：没有任何模型包含该指标 json，或 json 内无可解析数值。</div>
           {% else %}
-            <div class="hm-row">
-              <div class="yaxis-pane" id="yaxis_{{ loop.index0 }}"></div>
-
-              <div class="matrix-scroll" id="scroll_{{ loop.index0 }}">
-                <div class="matrix-pane" id="matrix_{{ loop.index0 }}"></div>
+            <div class="hm-row" style="height: {{ c.height }}px;">
+              <div class="yaxis-pane" style="width: {{ c.yaxis_width }}px;">
+                {% for y in c.y %}
+                  <div class="yaxis-item" style="height: {{ constants.CELL_H_PX }}px;" title="{{ y }}">{{ y }}</div>
+                {% endfor %}
+                <div class="yaxis-footer-spacer" style="height: {{ c.footer_h }}px;"></div>
               </div>
 
-              <div class="cbar-pane" id="cbar_{{ loop.index0 }}"></div>
+              <div class="matrix-scroll">
+                <div class="matrix-pane" style="min-width: {{ c.min_matrix_width }}px;">
+                  <table class="hm-table">
+                    <colgroup>
+                      {% for w in c.col_widths %}
+                        <col style="width: {{ w }}px;" />
+                      {% endfor %}
+                    </colgroup>
+
+                    <tbody>
+                      {% for i in range(c.y|length) %}
+                        <tr>
+                          {% for j in range(c.x|length) %}
+                            {% set rel = c.z[i][j] %}
+                            {% set raw = c.customdata[i][j][0] %}
+                            {% set cmin = c.customdata[i][j][1] %}
+                            {% set cmax = c.customdata[i][j][2] %}
+                            <td class="cell"
+                                data-rel="{{ rel }}"
+                                title="Model={{ c.y[i] }}&#10;Submetric={{ c.x[j] }}&#10;Raw={{ raw }}&#10;ColRange=[{{ cmin }}, {{ cmax }}]&#10;Rel(0~1)={{ rel }}">
+                              <span class="cell-text">{% if c.text %}{{ c.text[i][j] }}{% endif %}</span>
+                            </td>
+                          {% endfor %}
+                        </tr>
+                      {% endfor %}
+
+                      <tr class="xfooter" style="height: {{ c.footer_h }}px;">
+                        {% for x in c.x %}
+                          <td class="xcell" title="{{ x }}">
+                            <span class="xcell-text">{{ x }}</span>
+                          </td>
+                        {% endfor %}
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="cbar-pane" style="width: {{ constants.CBAR_WIDTH }}px;">
+                <div class="legend-wrap" style="height: {{ c.height }}px;">
+                  <div class="legend" data-target="{{ c.legend_target }}">
+                    <div class="legend-title">列内相对</div>
+                    <div class="legend-bar"></div>
+                    <div class="legend-ticks">
+                      <div class="tick">高</div>
+                      <div class="tick">中</div>
+                      <div class="tick">低</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           {% endif %}
 
@@ -105,149 +150,66 @@
   </div>
 
   <script>
-    const charts = {{ charts | tojson }};
-    const K = {{ constants | tojson }};
+    const TURBO = [
+      [0.00, "#30123b"],
+      [0.10, "#3b4cc0"],
+      [0.20, "#2c7ef7"],
+      [0.30, "#1fb3ff"],
+      [0.40, "#28e2d9"],
+      [0.50, "#52fa7b"],
+      [0.60, "#b6f53c"],
+      [0.70, "#f4e61e"],
+      [0.80, "#fca50a"],
+      [0.90, "#f05b11"],
+      [1.00, "#7a0403"],
+    ];
 
-    function calcMatrixWidth(scrollEl, minWidth) {
-      const w = scrollEl ? scrollEl.clientWidth : 0;
-      return Math.max(minWidth, w);
+    function hexToRgb(h) {
+      const x = h.replace("#","").trim();
+      const n = parseInt(x, 16);
+      return { r:(n>>16)&255, g:(n>>8)&255, b:n&255 };
     }
+    function lerp(a,b,t){ return a + (b-a)*t; }
 
-    function transparentBgLayoutCommon() {
-      return { paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)" };
-    }
-
-    function renderOne(idx, c) {
-      const scrollEl = document.getElementById(`scroll_${idx}`);
-      const matrixEl = document.getElementById(`matrix_${idx}`);
-
-      const plotWidth = calcMatrixWidth(scrollEl, c.min_matrix_width);
-      matrixEl.style.width = plotWidth + "px";
-
-      // ✅ 每个图的 Y 轴宽度自适应（解决裁剪只剩末尾字母）
-      const yaxisWidth = c.yaxis_width || K.YAXIS_WIDTH_DEFAULT;
-
-      // Left Y axis
-      const yaxisTrace = {
-        type: "heatmap",
-        z: c.y.map(_ => [0]),
-        x: [" "],
-        y: c.y,
-        showscale: false,
-        hoverinfo: "skip",
-        colorscale: [[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,0)"]],
-      };
-
-      // 给标签留足 margin.l，且允许标签溢出（不再被clip）
-      const leftMargin = Math.max(90, Math.min(yaxisWidth - 30, 260));
-
-      const yaxisLayout = Object.assign({
-        width: yaxisWidth,
-        height: c.height,
-        margin: { l: leftMargin, r: 0, t: K.TOP_MARGIN, b: K.BOTTOM_MARGIN },
-        xaxis: { visible: false, fixedrange: true },
-        yaxis: {
-          fixedrange: true,
-          ticks: "",
-          automargin: true,
-          ticklabeloverflow: "allow",
-          tickfont: { size: 12, color: "#e6edf3" }
-        },
-      }, transparentBgLayoutCommon());
-
-      Plotly.newPlot(`yaxis_${idx}`, [yaxisTrace], yaxisLayout, { displayModeBar: false, responsive: false });
-
-      // Middle matrix
-      const matrixTrace = {
-        type: "heatmap",
-        z: c.z,
-        x: c.x,
-        y: c.y,
-        zmin: c.zmin ?? undefined,
-        zmax: c.zmax ?? undefined,
-        colorscale: K.COLOR_SCALE,
-        showscale: false,
-        hovertemplate: "Model=%{y}<br>Submetric=%{x}<br>Value=%{z}<extra></extra>",
-      };
-
-      if (c.text) {
-        matrixTrace.text = c.text;
-        matrixTrace.texttemplate = "%{text}";
-        matrixTrace.textfont = { size: c.font_size };
-      }
-
-      const matrixLayout = Object.assign({
-        width: plotWidth,
-        height: c.height,
-        margin: { l: K.MATRIX_LEFT_MARGIN, r: K.MATRIX_RIGHT_MARGIN, t: K.TOP_MARGIN, b: K.BOTTOM_MARGIN },
-        xaxis: { side: "bottom", tickangle: -35, ticks: "", fixedrange: true, tickfont: { size: 11, color: "#e6edf3" } },
-        yaxis: { visible: false, fixedrange: true }
-      }, transparentBgLayoutCommon());
-
-      Plotly.newPlot(`matrix_${idx}`, [matrixTrace], matrixLayout, { displayModeBar: false, responsive: false });
-
-      // Right colorbar (scatter-only, no block)
-      const cbarTrace = {
-        type: "scatter",
-        mode: "markers",
-        x: [0],
-        y: [0],
-        hoverinfo: "skip",
-        marker: {
-          size: 0,
-          opacity: 0,
-          color: [c.zmin ?? 0],
-          cmin: c.zmin ?? undefined,
-          cmax: c.zmax ?? undefined,
-          colorscale: K.COLOR_SCALE,
-          showscale: true,
-          colorbar: {
-            title: "",
-            thickness: c.legend_thickness ?? 16,
-            len: c.legend_len ?? 1.0,
-            y: c.legend_y ?? 0.5,
-            yanchor: "middle",
-            x: 0.5,
-            xanchor: "center",
-            bgcolor: "rgba(0,0,0,0)",
-            outlinewidth: 0,
-            nticks: c.legend_nticks ?? 5,
-            tickfont: { size: c.legend_tickfont ?? 11, color: "#e6edf3" }
-          }
+    function turboColor(t) {
+      if (t == null || Number.isNaN(t)) return "rgba(0,0,0,0)";
+      t = Math.max(0, Math.min(1, t));
+      for (let i=0; i<TURBO.length-1; i++){
+        const [t0,c0] = TURBO[i];
+        const [t1,c1] = TURBO[i+1];
+        if (t >= t0 && t <= t1){
+          const u = (t - t0) / (t1 - t0 + 1e-12);
+          const a = hexToRgb(c0), b = hexToRgb(c1);
+          const r = Math.round(lerp(a.r,b.r,u));
+          const g = Math.round(lerp(a.g,b.g,u));
+          const bb = Math.round(lerp(a.b,b.b,u));
+          return `rgb(${r},${g},${bb})`;
         }
-      };
-
-      const cbarLayout = Object.assign({
-        width: K.CBAR_WIDTH,
-        height: c.height,
-        margin: { l: 0, r: 10, t: K.TOP_MARGIN, b: K.BOTTOM_MARGIN },
-        xaxis: { visible: false, fixedrange: true },
-        yaxis: { visible: false, fixedrange: true }
-      }, transparentBgLayoutCommon());
-
-      Plotly.newPlot(`cbar_${idx}`, [cbarTrace], cbarLayout, { displayModeBar: false, responsive: false });
+      }
+      return TURBO[TURBO.length-1][1];
     }
 
-    function renderAll() {
-      charts.forEach((c, idx) => { if (!c.empty) renderOne(idx, c); });
+    function paintAllCells(){
+      document.querySelectorAll("td.cell").forEach(td=>{
+        const rel = parseFloat(td.dataset.rel);
+        td.style.background = Number.isNaN(rel) ? "rgba(255,255,255,0.02)" : turboColor(rel);
+      });
     }
 
-    requestAnimationFrame(() => renderAll());
+    function setupLegends(){
+      document.querySelectorAll(".legend").forEach(el=>{
+        const targetH = parseFloat(el.dataset.target);
+        const bar = el.querySelector(".legend-bar");
+        const ticks = el.querySelector(".legend-ticks");
+        const stops = TURBO.map(([t,c]) => `${c} ${Math.round(t*100)}%`).join(", ");
+        bar.style.background = `linear-gradient(to top, ${stops})`;
+        bar.style.height = `${targetH}px`;
+        ticks.style.height = `${targetH}px`;
+      });
+    }
 
-    let resizeTimer = null;
-    window.addEventListener("resize", () => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        charts.forEach((c, idx) => {
-          if (c.empty) return;
-          const scrollEl = document.getElementById(`scroll_${idx}`);
-          const matrixEl = document.getElementById(`matrix_${idx}`);
-          const newWidth = calcMatrixWidth(scrollEl, c.min_matrix_width);
-          matrixEl.style.width = newWidth + "px";
-          Plotly.relayout(`matrix_${idx}`, { width: newWidth });
-        });
-      }, 120);
-    });
+    paintAllCells();
+    setupLegends();
   </script>
 </body>
 </html>

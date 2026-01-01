@@ -1,5 +1,6 @@
 import os
 import json
+import math
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -10,19 +11,22 @@ app = Flask(__name__)
 DEFAULT_DATA_DIR = "data"
 
 CELL_H_PX = 40
-MIN_CELL_W_PX = 40
 
-TOP_MARGIN = 10
-BOTTOM_MARGIN = 80
+MIN_COL_W_PX = 40
+MAX_COL_W_PX = 260
+CHAR_PX = 8
+COL_PAD_PX = 22
 
-MATRIX_LEFT_MARGIN = 0
-MATRIX_RIGHT_MARGIN = 0
+# x 轴子指标（底部斜排）参数
+FOOTER_ROT_DEG = 35.0          # 使用 +35deg 或 -35deg 都可，CSS里统一用 -35deg
+FOOTER_FONT_PX = 11
+FOOTER_PAD_TOP = 2             # 文字距热力图（footer行顶部）尽量小
+FOOTER_PAD_BOTTOM = 6          # 防裁切安全垫
+FOOTER_MIN_H = 56
+FOOTER_MAX_H = 130
 
-# 默认宽度（最终每个图会按标签长度自适应）
 YAXIS_WIDTH_DEFAULT = 170
 CBAR_WIDTH = 88
-
-COLOR_SCALE = "Turbo"
 MIN_LEGEND_PX = 220
 
 
@@ -136,13 +140,41 @@ def build_metric_dataframe(data_dir: str, models: List[str], metric: str) -> pd.
     return df
 
 
-def compute_range(values: np.ndarray, robust: bool = True) -> Tuple[Optional[float], Optional[float]]:
-    v = values[~np.isnan(values)]
+def compute_range_1d(v: np.ndarray, robust: bool = True) -> Tuple[Optional[float], Optional[float]]:
+    v = v[~np.isnan(v)]
     if v.size == 0:
         return None, None
     if robust and v.size >= 10:
         return float(np.quantile(v, 0.02)), float(np.quantile(v, 0.98))
     return float(np.min(v)), float(np.max(v))
+
+
+def normalize_by_column(values: np.ndarray, robust: bool = True) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    if values.ndim != 2:
+        raise ValueError("values must be 2D")
+
+    n_rows, n_cols = values.shape
+    col_min = np.full((n_cols,), np.nan, dtype=float)
+    col_max = np.full((n_cols,), np.nan, dtype=float)
+
+    for j in range(n_cols):
+        mn, mx = compute_range_1d(values[:, j].astype(float), robust=robust)
+        col_min[j] = np.nan if mn is None else float(mn)
+        col_max[j] = np.nan if mx is None else float(mx)
+
+    z_norm = np.full_like(values.astype(float), np.nan, dtype=float)
+    for j in range(n_cols):
+        mn, mx = col_min[j], col_max[j]
+        if np.isnan(mn) or np.isnan(mx):
+            continue
+        denom = (mx - mn)
+        col = values[:, j].astype(float)
+        if abs(denom) < 1e-12:
+            z_norm[:, j] = np.where(np.isnan(col), np.nan, 0.5)
+        else:
+            z_norm[:, j] = (col - mn) / denom
+
+    return np.clip(z_norm, 0.0, 1.0), col_min, col_max
 
 
 def fmt_cell(v: float, precision: int) -> str:
@@ -153,38 +185,54 @@ def fmt_cell(v: float, precision: int) -> str:
     return f"{v:.{precision}f}".rstrip("0").rstrip(".")
 
 
-def plot_total_height_px(n_rows: int) -> int:
-    return n_rows * CELL_H_PX + TOP_MARGIN + BOTTOM_MARGIN
-
-
-def fixed_font_size() -> int:
-    if MIN_CELL_W_PX >= 48:
-        return 13
-    if MIN_CELL_W_PX >= 40:
-        return 12
-    if MIN_CELL_W_PX >= 34:
-        return 11
-    return 10
-
-
-def legend_style_for_len_px(legend_len_px: int) -> Dict[str, int]:
-    nticks = max(3, min(7, int(round(legend_len_px / 110.0)) + 1))  # 3~7
-    tickfont = 10 if legend_len_px < 240 else (11 if legend_len_px < 420 else 12)
-    thickness = 14 if legend_len_px < 260 else (16 if legend_len_px < 460 else 18)
-    return {"nticks": nticks, "tickfont": tickfont, "thickness": thickness}
-
-
 def estimate_yaxis_width_px(labels: List[str]) -> int:
-    """
-    ✅ 解决“只显示末尾字母”的核心：Y轴面板太窄导致标签被clip。
-    这里根据最长标签长度估算需要的像素宽度，并限制上下界避免喧宾夺主。
-    """
     if not labels:
         return YAXIS_WIDTH_DEFAULT
     max_chars = max(len(str(x)) for x in labels)
-    # 经验：每个字符约 8~9px + 左右留白
     w = 40 + int(max_chars * 9)
     return max(170, min(320, w))
+
+
+def compute_col_widths(x_labels: List[str], text: Optional[List[List[str]]]) -> List[int]:
+    n_cols = len(x_labels)
+    if not text:
+        out = []
+        for j in range(n_cols):
+            max_len = len(str(x_labels[j]))
+            w = COL_PAD_PX + max_len * CHAR_PX
+            out.append(int(max(MIN_COL_W_PX, min(MAX_COL_W_PX, w))))
+        return out
+
+    out = []
+    for j in range(n_cols):
+        max_len = len(str(x_labels[j]))
+        for i in range(len(text)):
+            s = text[i][j] if j < len(text[i]) else ""
+            if s:
+                max_len = max(max_len, len(str(s)))
+        w = COL_PAD_PX + max_len * CHAR_PX
+        out.append(int(max(MIN_COL_W_PX, min(MAX_COL_W_PX, w))))
+    return out
+
+
+def footer_height_px(x_labels: List[str]) -> int:
+    """
+    目标：
+    - footer 尽量薄（贴近热力图）
+    - 但必须保证斜着的最长标签不会被裁切
+    近似：
+      height ≈ sin(theta) * text_width + font_height + padding
+    """
+    if not x_labels:
+        return FOOTER_MIN_H
+
+    max_len = max(len(str(x)) for x in x_labels)
+    text_w = max_len * CHAR_PX
+    theta = math.radians(FOOTER_ROT_DEG)
+
+    # 斜排后竖向投影 + 字体高度 + 上下安全垫
+    h = int(math.sin(theta) * text_w + (FOOTER_FONT_PX * 1.6) + FOOTER_PAD_TOP + FOOTER_PAD_BOTTOM)
+    return max(FOOTER_MIN_H, min(FOOTER_MAX_H, h))
 
 
 @app.route("/", methods=["GET"])
@@ -230,94 +278,97 @@ def index():
     show_text = request.args.get("show_text", "1") == "1"
     precision = int(request.args.get("precision", "4"))
     precision = max(0, min(8, precision))
-    unify = request.args.get("unify", "0") == "1"
     robust = request.args.get("robust", "1") == "1"
 
-    global_zmin, global_zmax = None, None
-    if unify and selected_metrics:
-        all_vals = []
-        for metric in selected_metrics:
-            df = build_metric_dataframe(data_dir, selected_models, metric)
-            if not df.empty:
-                all_vals.append(df.values.astype(float).ravel())
-        if all_vals:
-            flat = np.concatenate(all_vals)
-            global_zmin, global_zmax = compute_range(flat, robust=robust)
-
     charts = []
-    font_size = fixed_font_size()
+    global_footer_h = FOOTER_MIN_H  # ✅统一间距：所有图使用同一个 footer_h
 
+    # 第一遍：算出每个图自己的 footer_h，并取最大作为全局 footer_h
+    tmp = []
     for metric in selected_metrics:
         df = build_metric_dataframe(data_dir, selected_models, metric)
         if df.empty:
-            charts.append({"metric": metric, "empty": True})
+            tmp.append({"metric": metric, "empty": True})
             continue
 
-        zmin, zmax = (global_zmin, global_zmax) if unify else compute_range(
-            df.values.astype(float), robust=robust
+        y_labels = df.index.tolist()
+        x_labels = df.columns.tolist()
+
+        fh = footer_height_px([str(x) for x in x_labels])
+        global_footer_h = max(global_footer_h, fh)
+
+        tmp.append(
+            {
+                "metric": metric,
+                "empty": False,
+                "df": df,          # 暂存
+                "x_labels": x_labels,
+                "y_labels": y_labels,
+            }
         )
 
-        n_rows = len(df.index)
-        n_cols = len(df.columns)
-        min_matrix_width = n_cols * MIN_CELL_W_PX + MATRIX_LEFT_MARGIN + MATRIX_RIGHT_MARGIN
+    # 第二遍：真正生成 charts，统一使用 global_footer_h（保证每个大指标间距一致）
+    for item in tmp:
+        if item.get("empty"):
+            charts.append({"metric": item["metric"], "empty": True})
+            continue
 
-        total_h = plot_total_height_px(n_rows)
-        grid_h = n_rows * CELL_H_PX
+        metric = item["metric"]
+        df = item["df"]
+        y_labels = item["y_labels"]
+        x_labels = item["x_labels"]
 
-        # 色条最小高度策略（不超过整张图）
-        legend_len_px = min(total_h, max(grid_h, MIN_LEGEND_PX))
-        legend_len = legend_len_px / total_h if total_h > 0 else 1.0
-
-        grid_center_px = BOTTOM_MARGIN + grid_h / 2.0
-        legend_y = grid_center_px / total_h if total_h > 0 else 0.5
-        legend_y = max(0.05, min(0.95, legend_y))
-        legend_len = max(0.15, min(1.0, legend_len))
-
-        lg = legend_style_for_len_px(int(legend_len_px))
-
-        # ✅ 新增：Y轴面板宽度按模型名自适应
-        y_labels = df.index.tolist()
-        yaxis_width = estimate_yaxis_width_px([str(x) for x in y_labels])
+        raw = df.values.astype(float)
+        z_norm, col_min, col_max = normalize_by_column(raw, robust=robust)
 
         text = None
         if show_text:
-            text = [[fmt_cell(float(v), precision) for v in row] for row in df.values.astype(float)]
+            text = [[fmt_cell(float(v), precision) for v in row] for row in raw]
+
+        col_widths = compute_col_widths([str(x) for x in x_labels], text)
+        min_matrix_width = int(sum(col_widths))
+
+        n_rows = len(y_labels)
+        footer_h = int(global_footer_h)  # ✅统一
+        height = int(n_rows * CELL_H_PX + footer_h)
+
+        legend_target = min(height, max(height, MIN_LEGEND_PX))
+        yaxis_width = estimate_yaxis_width_px([str(x) for x in y_labels])
+
+        customdata = []
+        for i in range(raw.shape[0]):
+            row_cd = []
+            for j in range(raw.shape[1]):
+                row_cd.append([
+                    None if np.isnan(raw[i, j]) else float(raw[i, j]),
+                    None if np.isnan(col_min[j]) else float(col_min[j]),
+                    None if np.isnan(col_max[j]) else float(col_max[j]),
+                ])
+            customdata.append(row_cd)
 
         charts.append(
             {
                 "metric": metric,
                 "empty": False,
-                "x": df.columns.tolist(),
+                "x": x_labels,
                 "y": y_labels,
-                "z": df.values.astype(float).tolist(),
+                "z": z_norm.tolist(),
                 "text": text,
-                "zmin": zmin,
-                "zmax": zmax,
-                "height": int(total_h),
-                "legend_len": float(legend_len),
-                "legend_y": float(legend_y),
-                "legend_nticks": int(lg["nticks"]),
-                "legend_tickfont": int(lg["tickfont"]),
-                "legend_thickness": int(lg["thickness"]),
-                "font_size": font_size,
-                "n_rows": n_rows,
-                "n_cols": n_cols,
-                "min_matrix_width": max(1, int(min_matrix_width)),
+                "customdata": customdata,
+                "col_widths": col_widths,
+                "min_matrix_width": min_matrix_width,
+                "height": height,
+                "footer_h": footer_h,
                 "yaxis_width": int(yaxis_width),
+                "legend_target": int(legend_target),
             }
         )
 
-    settings = dict(show_text=show_text, precision=precision, unify=unify, robust=robust)
+    settings = dict(show_text=show_text, precision=precision, robust=robust)
     constants = dict(
         CELL_H_PX=CELL_H_PX,
-        MIN_CELL_W_PX=MIN_CELL_W_PX,
-        TOP_MARGIN=TOP_MARGIN,
-        BOTTOM_MARGIN=BOTTOM_MARGIN,
-        YAXIS_WIDTH_DEFAULT=YAXIS_WIDTH_DEFAULT,
         CBAR_WIDTH=CBAR_WIDTH,
-        MATRIX_LEFT_MARGIN=MATRIX_LEFT_MARGIN,
-        MATRIX_RIGHT_MARGIN=MATRIX_RIGHT_MARGIN,
-        COLOR_SCALE=COLOR_SCALE,
+        MIN_LEGEND_PX=MIN_LEGEND_PX,
     )
 
     return render_template(
@@ -333,8 +384,8 @@ def index():
         constants=constants,
     )
 
+
 if __name__ == "__main__":
     with app.test_request_context("/?data_dir=data"):
         index()
-
     app.run(host="0.0.0.0", port=5000)
