@@ -100,12 +100,25 @@ select { padding: 10px; }
 }
 .yaxis-footer-spacer { border-top: 1px solid var(--border); }
 
+/* ===============================
+   ✅第一列子指标左侧不遮挡：关键修复
+   - scroll容器加“左内边距”做可视缓冲区
+   - 再用 matrix-pane 负margin 把热力图拉回去对齐y轴
+   =============================== */
 .matrix-scroll {
   flex: 1 1 auto;
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: visible;
   padding-bottom: 4px;
+
+  /* 这段是“防第一列斜字左侧被裁掉”的缓冲区 */
+  padding-left: 90px;     /* 可视缓冲区（保证左侧伸出去的斜字也在容器内） */
 }
+.matrix-pane {
+  width: fit-content;
+  margin-left: -90px;     /* 把热力图整体拉回，保持与y轴对齐 */
+}
+
 .matrix-scroll::-webkit-scrollbar { height: 10px; }
 .matrix-scroll::-webkit-scrollbar-thumb {
   background: rgba(255,255,255,0.18);
@@ -116,15 +129,18 @@ select { padding: 10px; }
   border-radius: 999px;
 }
 
-.matrix-pane { width: fit-content; }
-
 .hm-table {
   border-collapse: collapse;
   table-layout: fixed;
   width: auto;
 }
 
-.hm-table td { border-bottom: 1px solid rgba(255,255,255,0.06); }
+/* ✅列多时可分辨：给每列加轻微竖线分隔 */
+.hm-table td {
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  border-right: 1px solid rgba(255,255,255,0.055);
+}
+.hm-table tr td:last-child { border-right: none; }
 
 .cell {
   height: 40px;
@@ -142,26 +158,31 @@ select { padding: 10px; }
   text-overflow: ellipsis;
 }
 
-/* ✅底部子指标行：轻背景，贴近热力图 */
+/* ✅列悬浮高亮：更清晰对应 */
+td.col-hover {
+  outline: 2px solid rgba(255,255,255,0.18);
+  outline-offset: -2px;
+}
+
+/* footer 行 */
 .xfooter td{
   background: rgba(17,24,38,0.18);
   border-top: 1px solid rgba(255,255,255,0.06);
+  overflow: visible;
 }
 
-/* ✅关键：每个单元格右下角锚定，旋转锚点 right-bottom -> “末尾水平对齐” */
+/* ✅上上版：末尾对齐（最后一个字母水平对齐） */
 .xcell{
   padding: 0;
-  position: relative;       /* 让内部绝对定位生效 */
+  position: relative;
   vertical-align: top;
 }
 .xcell-text{
   position: absolute;
-  /* 末尾靠右边一点留白 */
-  /* 末尾基线统一在这一条水平线 */    
-  /* right: 6px;        
-  bottom: 2px;             */
+  right: 6px;
+  bottom: 2px;                 /* 所有列共享同一底线 -> “末尾水平对齐” */
   transform: rotate(-35deg);
-  transform-origin: right bottom; /* ✅末尾固定点 */
+  transform-origin: right bottom;
   font-size: 11px;
   color: var(--text);
   white-space: nowrap;

@@ -17,13 +17,9 @@ MAX_COL_W_PX = 260
 CHAR_PX = 8
 COL_PAD_PX = 22
 
-# x 轴子指标（底部斜排）参数
-FOOTER_ROT_DEG = 35.0          # 使用 +35deg 或 -35deg 都可，CSS里统一用 -35deg
+FOOTER_ROT_DEG = -35.0
 FOOTER_FONT_PX = 11
-FOOTER_PAD_TOP = 2             # 文字距热力图（footer行顶部）尽量小
-FOOTER_PAD_BOTTOM = 6          # 防裁切安全垫
-FOOTER_MIN_H = 56
-FOOTER_MAX_H = 130
+FOOTER_PAD_Y = 10  # 稍微加一点，避免裁切
 
 YAXIS_WIDTH_DEFAULT = 170
 CBAR_WIDTH = 88
@@ -216,23 +212,13 @@ def compute_col_widths(x_labels: List[str], text: Optional[List[List[str]]]) -> 
 
 
 def footer_height_px(x_labels: List[str]) -> int:
-    """
-    目标：
-    - footer 尽量薄（贴近热力图）
-    - 但必须保证斜着的最长标签不会被裁切
-    近似：
-      height ≈ sin(theta) * text_width + font_height + padding
-    """
     if not x_labels:
-        return FOOTER_MIN_H
-
+        return 56
     max_len = max(len(str(x)) for x in x_labels)
     text_w = max_len * CHAR_PX
-    theta = math.radians(FOOTER_ROT_DEG)
-
-    # 斜排后竖向投影 + 字体高度 + 上下安全垫
-    h = int(math.sin(theta) * text_w + (FOOTER_FONT_PX * 1.6) + FOOTER_PAD_TOP + FOOTER_PAD_BOTTOM)
-    return max(FOOTER_MIN_H, min(FOOTER_MAX_H, h))
+    theta = abs(FOOTER_ROT_DEG) * math.pi / 180.0
+    h = int(math.sin(theta) * text_w + (FOOTER_FONT_PX * 1.8) + FOOTER_PAD_Y)
+    return max(56, min(140, h))
 
 
 @app.route("/", methods=["GET"])
@@ -281,45 +267,17 @@ def index():
     robust = request.args.get("robust", "1") == "1"
 
     charts = []
-    global_footer_h = FOOTER_MIN_H  # ✅统一间距：所有图使用同一个 footer_h
-
-    # 第一遍：算出每个图自己的 footer_h，并取最大作为全局 footer_h
-    tmp = []
     for metric in selected_metrics:
         df = build_metric_dataframe(data_dir, selected_models, metric)
         if df.empty:
-            tmp.append({"metric": metric, "empty": True})
+            charts.append({"metric": metric, "empty": True})
             continue
-
-        y_labels = df.index.tolist()
-        x_labels = df.columns.tolist()
-
-        fh = footer_height_px([str(x) for x in x_labels])
-        global_footer_h = max(global_footer_h, fh)
-
-        tmp.append(
-            {
-                "metric": metric,
-                "empty": False,
-                "df": df,          # 暂存
-                "x_labels": x_labels,
-                "y_labels": y_labels,
-            }
-        )
-
-    # 第二遍：真正生成 charts，统一使用 global_footer_h（保证每个大指标间距一致）
-    for item in tmp:
-        if item.get("empty"):
-            charts.append({"metric": item["metric"], "empty": True})
-            continue
-
-        metric = item["metric"]
-        df = item["df"]
-        y_labels = item["y_labels"]
-        x_labels = item["x_labels"]
 
         raw = df.values.astype(float)
         z_norm, col_min, col_max = normalize_by_column(raw, robust=robust)
+
+        y_labels = df.index.tolist()
+        x_labels = df.columns.tolist()
 
         text = None
         if show_text:
@@ -329,9 +287,9 @@ def index():
         min_matrix_width = int(sum(col_widths))
 
         n_rows = len(y_labels)
-        footer_h = int(global_footer_h)  # ✅统一
-        height = int(n_rows * CELL_H_PX + footer_h)
+        footer_h = footer_height_px([str(x) for x in x_labels])
 
+        height = int(n_rows * CELL_H_PX + footer_h)
         legend_target = min(height, max(height, MIN_LEGEND_PX))
         yaxis_width = estimate_yaxis_width_px([str(x) for x in y_labels])
 
@@ -358,18 +316,14 @@ def index():
                 "col_widths": col_widths,
                 "min_matrix_width": min_matrix_width,
                 "height": height,
-                "footer_h": footer_h,
+                "footer_h": int(footer_h),
                 "yaxis_width": int(yaxis_width),
                 "legend_target": int(legend_target),
             }
         )
 
     settings = dict(show_text=show_text, precision=precision, robust=robust)
-    constants = dict(
-        CELL_H_PX=CELL_H_PX,
-        CBAR_WIDTH=CBAR_WIDTH,
-        MIN_LEGEND_PX=MIN_LEGEND_PX,
-    )
+    constants = dict(CELL_H_PX=CELL_H_PX, CBAR_WIDTH=CBAR_WIDTH, MIN_LEGEND_PX=MIN_LEGEND_PX)
 
     return render_template(
         "index.html",
@@ -386,6 +340,4 @@ def index():
 
 
 if __name__ == "__main__":
-    with app.test_request_context("/?data_dir=data"):
-        index()
-    app.run(host="0.0.0.0", port=5000)
+    app.run(host="0.0.0.0", port=5000, debug=True)

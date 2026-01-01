@@ -12,9 +12,7 @@
       <div>
         <h1>📊 指标热力图总览（按指标纵向排列）</h1>
         <div class="sub">
-          ✅底部子指标：斜体后“末尾水平对齐”（最后一个字符对齐）；
-          ✅尽可能贴近热力图且不遮挡；
-          ✅每列列宽自适应；仅中间横向滚动；左侧固定；右侧图例固定；列内归一化上色
+          ✅回到“末尾对齐”斜排子指标；✅第一列不遮挡；✅子指标与列严格对齐；✅列多时可悬浮高亮辨认
         </div>
       </div>
     </header>
@@ -208,8 +206,37 @@
       });
     }
 
+    // ✅列悬浮高亮：子指标多时更容易对应到热力图列
+    function enableColumnHover(){
+      document.querySelectorAll(".hm-table").forEach(table=>{
+        const clear = () => {
+          table.querySelectorAll("td.col-hover").forEach(td => td.classList.remove("col-hover"));
+        };
+
+        const markCol = (colIndex) => {
+          clear();
+          table.querySelectorAll("tr").forEach(tr=>{
+            const tds = tr.querySelectorAll("td");
+            if (colIndex >= 0 && colIndex < tds.length) {
+              tds[colIndex].classList.add("col-hover");
+            }
+          });
+        };
+
+        table.querySelectorAll("td").forEach(td=>{
+          td.addEventListener("mouseenter", ()=>{
+            const colIndex = td.cellIndex;
+            markCol(colIndex);
+          });
+        });
+
+        table.addEventListener("mouseleave", clear);
+      });
+    }
+
     paintAllCells();
     setupLegends();
+    enableColumnHover();
   </script>
 </body>
 </html>
