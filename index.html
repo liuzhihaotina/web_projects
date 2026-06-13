@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>任务管理看板</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <main class="app">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Task Dashboard</p>
+        <h1>任务管理看板</h1>
+        <p class="subtitle">表格展示任务信息，支持状态修改与任务名、创建人模糊搜索。</p>
+      </div>
+      <button id="resetBtn" class="ghost-btn">恢复示例数据</button>
+    </section>
+
+    <section class="toolbar" aria-label="搜索任务">
+      <label class="search-box">
+        <span>搜索</span>
+        <input id="searchInput" type="search" placeholder="输入任务名或创建人，例如：张三 / 登录" autocomplete="off" />
+      </label>
+      <div class="count-card">
+        <span id="taskCount">0</span>
+        <small>条任务</small>
+      </div>
+    </section>
+
+    <section class="table-card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>任务名</th>
+              <th>创建人</th>
+              <th>创建时间</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody id="taskTableBody"></tbody>
+        </table>
+      </div>
+      <div id="emptyState" class="empty-state" hidden>
+        没有找到匹配的任务
+      </div>
+    </section>
+  </main>
+
+  <script src="./js/app.js?v=20260613-1"></script>
+</body>
+</html>
